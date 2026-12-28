@@ -64,15 +64,51 @@ base.position.y=-1;scene.add(base);
 const shade=new T.Mesh(new T.PlaneGeometry(4500,4500).rotateX(-Math.PI/2),new T.ShadowMaterial({opacity:.17}));
 shade.position.set(780,-19,635);shade.receiveShadow=true;scene.add(shade);
 const obstacles=[];
+const aluminium=0xfff9ef;
+// Дверь 402–426 открыта вдоль стены. Отсчёт от восточной петли в сторону ручки.
+function openLeaf(x,z,width){
+ const a=.07, cos=Math.cos(a),sin=Math.sin(a);
+ const X=(u,t)=>x+u*cos-t*sin, Z=(u,t)=>z+u*sin+t*cos;
+ function rail(u,w,y,h,d=3,c=aluminium){
+   box(X(u,0),Z(u,0),w,d,y,h,c,a);
+ }
+ for(const u of [2,width-2])rail(u,4,1,116);
+ rail(width/2,width-8,1,7);
+ rail(width/2,width-8,113,4);
+ const trim=0x99948a;
+ for(const u of [4.35,width-4.35])rail(u,.7,8,105,1.5,trim);
+ for(const y of [8,112.3])rail(width/2,width-8,y,.7,1.5,trim);
+ // В стекле виден мягкий отблеск света из коридора.
+ const canvas=document.createElement('canvas');
+ canvas.width=128;canvas.height=256;
+ const ctx=canvas.getContext('2d'),light=ctx.createLinearGradient(0,0,90,256);
+ light.addColorStop(0,'#7394a8');
+ light.addColorStop(.27,'#eaf9ff');
+ light.addColorStop(.36,'#ffffff');
+ light.addColorStop(.39,'#c5dee6');
+ light.addColorStop(1,'#628397');
+ ctx.fillStyle=light;ctx.fillRect(0,0,128,256);
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+ const pane=new T.Mesh(new T.BoxGeometry(width-8,105,.6),
+   new T.MeshBasicMaterial({map,transparent:true,opacity:.21,depthWrite:false}));
+ pane.rotation.y=-a;pane.position.set(X(width/2,0),60.5,Z(width/2,0));scene.add(pane);
+ for(const y of [10,78,100])disc(x,z-.8,1.1,y,8,0xd9d4c8);
+ const grip=width-2, metal=new T.Color(aluminium).multiplyScalar(1.65);
+ for(const side of [-5,5])disc(X(grip,side),Z(grip,side),1,45,26,metal);
+ for(const y of [48,66])rail(grip,1.5,y,1.5,10,0xd8d6ce);
+}
 function wall(x,z,X,Z,c=paper,w=9,kind='wall'){
  const length=Math.hypot(X-x,Z-z),a=Math.atan2(Z-z,X-x),cos=Math.cos(a),sin=Math.sin(a);
  function part(l,r,y,h,d,col,style=layer){const u=(l+r)/2;box(x+u*cos,z+u*sin,r-l,d,y,h,col,a,style)}
- if(kind!=='door')obstacles.push([x,z,cos,sin,length,w/2+6]);
- if(kind==='door'){
+ const hinged=kind==='openGlassDoor', doorway=kind==='door'||hinged;
+ if(!doorway)obstacles.push([x,z,cos,sin,length,w/2+6]);
+ if(doorway){
+   const frame=hinged?aluminium:iron;
    part(0,length,120,H-120,w,c);
    part(0,length,-.25,1,w+2,0xc6a887);
-   for(const l of [0,length-2])part(l,l+2,0,121,w+2,iron);
-   part(0,length,118,3,w+2,iron);
+   for(const l of [0,length-2])part(l,l+2,0,121,w+2,frame);
+   part(0,length,118,3,w+2,frame);
+   if(hinged)openLeaf(X-1,Z+w/2+2.5,length-4);
  }else if(kind==='window'||kind==='glass'){
    const sill=kind==='window'?30:2, high=kind==='window'?141:H;
    part(0,length,-2,sill+2,w,c);
@@ -135,7 +171,7 @@ hz(302,166,379,blue);vt(309,374,628,clay,[[545,581]]);wall(309,628,340,936,paper
 hz(379,517,702,clay);vt(702,468,645,ink);glass(702,468,926,468);
 vt(926,313,645,paper,[[588,635]]);vt(1033,484,645,paper,[[588,635]]);
 glass(1033,484,1239,484);glass(1239,484,1239,645);
-hz(702,645,1570,blue,[[962,1014],[1504,1556]]);
+hz(702,645,1570,blue,[[962,1014,'openGlassDoor'],[1504,1556]]);
 vt(1412,18,358,paper,[],18);hz(1412,358,1570,paper,[[1458,1524]]);
 hz(309,630,605,blue,[[404,470]]);vt(507,630,935,paper,[],12);
 vt(605,630,935,blue,[[652,688],[888,920]]);
@@ -229,7 +265,7 @@ for(const [type,list] of Object.entries(batches)){
 }
 // Точки обзора в координатах плана. Первые две координаты — камера, следующие две — направление.
 const views={
- 402:[1200,700,945,700],412:[790,732,790,990],413:[725,843,615,782],411:[796,884,875,885],
+ 402:[1114,726,940,633],412:[790,732,790,990],413:[725,843,615,782],411:[796,884,875,885],
  420:[798,1017,571,1145],403:[1014,757,1016,977],408:[1018,967,1200,1078],
  426:[958,239,442,255],427:[905,611,715,520],428:[1054,615,1209,538],
  421:[659,567,380,567],423:[253,580,120,905],422:[345,284,296,226],424:[273,250,60,134],
