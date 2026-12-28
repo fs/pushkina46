@@ -904,7 +904,7 @@ async function openTour(kind){
   if(requested!==kind)return;
   await new Promise(ok=>requestAnimationFrame(ok));
   const controls=get('.modes');
-  const bottom=get('.journey').getBoundingClientRect().bottom-get('#plan').getBoundingClientRect().top+24;
+  const bottom=get('#hint').getBoundingClientRect().bottom-get('#plan').getBoundingClientRect().top+24;
   if(!get('#model').hidden&&bottom>innerHeight){
     controls.scrollIntoView({block:'start'});
   }

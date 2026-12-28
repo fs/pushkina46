@@ -273,13 +273,14 @@ const views={
 };
 const route=['402','412','413','411','420','403','408','426','427','421','423','422','424'];
 const anchors={413:[663,815],403:[995,833],421:[486,566],422:[345,227],411:[878,886],402:[1158,690],412:[784,800],420:[619,1088],408:[1101,1021],426:[832,225],427:[812,548],423:[156,669],424:[142,200]};
-let kind='flat',id='426',yaw,pitch,scale,origin,eyeX,eyeZ,cam,raf,drag;
+let kind='flat',id='426',yaw,pitch,scale,origin,eyeX,eyeZ,cam,raf;
 let W=1,B=1,settle;
+function settleView(){renderer.setPixelRatio(ratio);invalidate()}
 function interactive(){
  if(W>480)return;
  if(renderer.getPixelRatio()>.85)renderer.setPixelRatio(.82);
  clearTimeout(settle);
- settle=setTimeout(()=>{renderer.setPixelRatio(ratio);invalidate()},180);
+ settle=setTimeout(settleView,180);
 }
 const ray=new T.Raycaster(),pins={};
 const leaders=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -289,24 +290,30 @@ for (const [key,[x,z]] of Object.entries(anchors)){
  const b=document.createElement('button');
  b.textContent='';b.title=get('#room-'+key).dataset.name;
  b.setAttribute('aria-label',b.title+', '+area(get('#room-'+key)));
- b.onclick=()=>pick(key);get('#markers').append(b);const line=document.createElementNS(leaders.namespaceURI,'line');
+ b.dataset.key=key;b.style.touchAction='none';
+ // Указатель обрабатываем вместе с полотном, клавиатуру оставляем кнопке.
+ b.onclick=e=>{if(e.detail===0)pick(key)};
+ get('#markers').append(b);const line=document.createElementNS(leaders.namespaceURI,'line');
  line.setAttribute('stroke','#182639');line.setAttribute('stroke-width','1.4');
- leaders.append(line);pins[key]={b,x,z,line};
+ leaders.append(line);pins[key]={b,point:v(x,63,z),x:0,y:0,X:0,Y:0,line};
 }
+const markers=Object.values(pins),items=[],projected=v();
 const inside=()=>kind==='walk';
+const units=()=>Math.max(1990/W,1650/B)/scale;
 function draw(){
  raf=0;
  if(kind==='flat')return;
  W=stage.clientWidth;B=stage.clientHeight;
  if(!W||!B)return;
+ if(pairPending)applyPair();
  if(canvas.width!==Math.floor(W*renderer.getPixelRatio())||canvas.height!==Math.floor(B*renderer.getPixelRatio()))renderer.setSize(W,B,false);
  cam=inside()?eye:topCam;
  if(inside()){
    eye.aspect=W/B;eye.position.set(eyeX,88,eyeZ);
    eye.lookAt(eyeX+Math.sin(yaw),88+Math.tan(pitch),eyeZ+Math.cos(yaw));
  }else{
-   const r=Math.max(1990/W,1650/B)/scale;
-   Object.assign(topCam,{left:-W*r/2,right:W*r/2,top:B*r/2,bottom:-B*r/2});
+   const r=units();
+   topCam.left=-W*r/2;topCam.right=W*r/2;topCam.top=B*r/2;topCam.bottom=-B*r/2;
    const h=2600*Math.cos(pitch);
    cam.position.set(origin.x+Math.sin(yaw)*h,origin.y+2600*Math.sin(pitch),origin.z+Math.cos(yaw)*h);
    cam.lookAt(origin);
@@ -318,13 +325,13 @@ function draw(){
 // На узком экране раздвигаем соседние метки. Линия показывает исходную точку.
 function placeMarkers(){
  const span=innerWidth<=760?39:42;
- const items=[];
- for(const {b,x,z,line} of Object.values(pins)){
-   const q=v(x,63,z).project(cam);
+ items.length=0;
+ for(const pt of markers){
+   const {b,line}=pt,q=projected.copy(pt.point).project(cam);
    const X=(1+q.x)*W/2,Y=(1-q.y)*B/2;
    b.hidden=X<0||X>W||Y<0||Y>B;
    line.style.display='none';
-   if(!b.hidden)items.push({b,line,X,Y,x:X,y:Y});
+   if(!b.hidden){pt.X=pt.x=X;pt.Y=pt.y=Y;items.push(pt)}
  }
  for(let n=0;n<20;n++){
   for(const pt of items){
@@ -351,6 +358,7 @@ function placeMarkers(){
 }
 function invalidate(){if(!raf)raf=requestAnimationFrame(draw)}
 function resetView(){
+ cancelInput();
  scale=1;origin=v(775,56,604);yaw=-.27;pitch=.96;
  if(inside()){
    const [x,z,X,Z]=views[id];
@@ -362,6 +370,7 @@ function change(next,key){
  id=key;
  if(next==='walk'&&!views[key]){mode('volume');return}
  const changed=next!==kind;
+ if(changed)cancelInput();
  kind=next;
  if(kind==='flat')return;
  for(const type of ['ceiling','lights','glow'])slabs[type].visible=inside();
@@ -372,7 +381,7 @@ function change(next,key){
  get('#enter').hidden=!inside()&&!views[id];
  get('#enter').textContent=inside()?'Вид сверху':'Осмотреться';
  get('#stop').textContent=(route.includes(id)?(route.indexOf(id)+1)+' из '+route.length+'. ':'')+get('#room-'+id).dataset.name;
- get('#hint').textContent=inside()?'Ведите пальцем или мышью, чтобы оглядеться. На клавиатуре используйте стрелки.':'Для поворота ведите пальцем или мышью. Для масштаба нажимайте + или −.';
+ updateHint();
  for(const [key,{b}] of Object.entries(pins))b.setAttribute('aria-pressed',String(key===id));
  for(const [k,mesh] of floors)mesh.material.color.setHex(k===id&&!inside()?0xffab83:0xffffff);
  if(inside()||changed)resetView();
@@ -396,12 +405,84 @@ function TMath(x,l,r){return Math.min(r,Math.max(l,x))}
 function turn(dx,dy){
  interactive();yaw-=dx*.009;pitch=TMath(pitch+dy*.007,inside()?-1.15:.32,inside()?1.1:1.55);invalidate();
 }
-function moveEye(speed){
- const x=eyeX+speed*Math.sin(yaw),z=eyeZ+speed*Math.cos(yaw);
- if(obstacles.some(([a,b,c,s,l,d])=>{
-   const u=TMath((x-a)*c+(z-b)*s,0,l);return Math.hypot(x-a-u*c,z-b-u*s)<d
- }))return;
- if(x>0&&x<1577&&z>10&&z<1280){eyeX=x;eyeZ=z;invalidate()}
+function blocked(x,z){
+ if(x<=0||x>=1577||z<=10||z>=1280)return true;
+ for(const [a,b,c,s,l,d] of obstacles){
+   const u=TMath((x-a)*c+(z-b)*s,0,l);
+   if((x-a-u*c)**2+(z-b-u*s)**2<d*d)return true;
+ }
+ return false;
+}
+function moveEye(forward,right=0){
+ const sin=Math.sin(yaw),cos=Math.cos(yaw);
+ // Даже быстрый взмах проверяем теми же шагами, что и ходьбу с клавиатуры.
+ const n=Math.max(1,Math.ceil(Math.hypot(forward,right)/7));
+ const dx=(forward*sin-right*cos)/n,dz=(forward*cos+right*sin)/n;
+ for(let i=0;i<n;i++){
+   if(blocked(eyeX+dx,eyeZ+dz))break;
+   eyeX+=dx;eyeZ+=dz;
+ }
+ invalidate();
+}
+
+let touch=matchMedia('(pointer:coarse)').matches;
+function updateHint(){
+ get('#hint').textContent=touch
+   ?inside()?'Одним пальцем осмотритесь. Проведите двумя вверх, чтобы идти вперёд. Разведите пальцы, чтобы приблизить.'
+            :'Вращайте модель одним пальцем. Двумя сдвигайте и поворачивайте. Разведите пальцы, чтобы приблизить.'
+   :inside()?'Чтобы осмотреться, ведите мышь с зажатой левой кнопкой. Чтобы идти, ведите мышь с зажатой правой.'
+            :'Вращайте левой кнопкой мыши, двигайте правой. Для масштаба щёлкните по модели и крутите колесо.';
+}
+function useTouch(value){
+ if(touch!==value){touch=value;updateHint()}
+}
+
+// Ортографическая проекция. Вдоль взгляда пол укорочен в sin(pitch) раз.
+// Центр камеры выше пола, поэтому учитываем также высоту origin.y.
+const offset=v(),anchor=v();
+function floorOffset(x,y,rect){
+ const r=units(),c=Math.cos(yaw),s=Math.sin(yaw);
+ const across=((x-rect.left)/rect.width-.5)*W*r;
+ const along=(((y-rect.top)/rect.height-.5)*B*r-origin.y*Math.cos(pitch))/Math.sin(pitch);
+ offset.x=across*c+along*s;offset.z=along*c-across*s;
+}
+function pinFloor(x,y,rect){
+ floorOffset(x,y,rect);
+ anchor.x=origin.x+offset.x;anchor.z=origin.z+offset.z;
+}
+const outline=Array.from(plan.querySelector('polygon.wall').points,p=>({x:p.x,z:p.y}));
+// Оставляем в поле зрения часть этажа, в том числе у вырезов контура.
+function limitPan(){
+ const depth=origin.y/Math.tan(pitch);
+ const x=origin.x-depth*Math.sin(yaw),z=origin.z-depth*Math.cos(yaw);
+ let within=false,dist=Infinity,dx=0,dz=0,prev=outline[outline.length-1];
+ for(const p of outline){
+   const ux=p.x-prev.x,uz=p.z-prev.z,rx=x-prev.x,rz=z-prev.z;
+   if((p.z>z)!==(prev.z>z)&&rx<ux*rz/uz)within=!within;
+   const t=TMath((rx*ux+rz*uz)/(ux*ux+uz*uz),0,1);
+   const a=rx-t*ux,b=rz-t*uz,d=a*a+b*b;
+   if(d<dist){dist=d;dx=a;dz=b}
+   prev=p;
+ }
+ const margin=.26*Math.min(W,B)*units();
+ if(within||dist<=margin*margin)return;
+ const k=1-margin/Math.sqrt(dist);
+ origin.x-=dx*k;origin.z-=dz*k;
+}
+function placeFloor(x,y,rect){
+ floorOffset(x,y,rect);
+ origin.x=anchor.x-offset.x;origin.z=anchor.z-offset.z;
+ limitPan();
+}
+function zoomAt(x,y,factor){
+ if(inside())eye.fov=TMath(eye.fov/factor,44,95);
+ else{
+   const rect=canvas.getBoundingClientRect();
+   pinFloor(x,y,rect);
+   scale=TMath(scale*factor,.8,3.6);
+   placeFloor(x,y,rect);
+ }
+ interactive();invalidate();
 }
 get('#enter').onclick=()=>mode(inside()?'volume':'walk');
 get('#before').onclick=()=>step(-1);get('#after').onclick=()=>step(1);
@@ -410,27 +491,142 @@ canvas.onkeydown=e=>{
  const action={ArrowLeft:()=>turn(-14,0),ArrowRight:()=>turn(14,0),ArrowUp:()=>inside()?moveEye(7):turn(0,12),ArrowDown:()=>inside()?moveEye(-7):turn(0,-12),'+':()=>magnify(1),'=':()=>magnify(1),'-':()=>magnify(-1),Home:resetView,Escape:()=>mode('volume')}[e.key];
  if(action){e.preventDefault();action()}
 };
-canvas.onpointerdown=e=>{
- if(!e.isPrimary)return;
- canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,0];
-};
-canvas.onpointermove=e=>{
- if(!drag||!e.isPrimary)return;
- const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
- drag=[e.clientX,e.clientY,drag[2]+Math.hypot(dx,dy)];
- if(drag[2]>4)turn(dx,dy)
-};
-canvas.onpointercancel=()=>{drag=null};
-canvas.onpointerup=e=>{
- if(!drag||!e.isPrimary)return;
- if(drag[2]<5&&!inside()){
-   const b=canvas.getBoundingClientRect();
-   ray.setFromCamera({x:(e.clientX-b.x)/W*2-1,y:1-(e.clientY-b.y)/B*2},cam);
-   const hit=ray.intersectObjects([...floors.values()],false)[0];
-   if(hit)pick([...floors].find(([,m])=>m===hit.object)[0])
+// Координаты обоих указателей читаем в одном кадре. При смене числа
+// пальцев начинаем новый отсчёт без изменения положения камеры.
+const fingers=[{id:-1},{id:-1}],floorMeshes=Array.from(floors.values());
+let count=0,rect,pan=false,tappable=false,pairPending=false;
+let centerX,centerY,span,angle,tapTimer=0,tapX,tapY,tapKey,mouseActive=false;
+function beginPair(){
+ const a=fingers[0],b=fingers[1];
+ centerX=(a.x+b.x)/2;centerY=(a.y+b.y)/2;
+ span=Math.max(8,Math.hypot(b.x-a.x,b.y-a.y));
+ angle=Math.atan2(b.y-a.y,b.x-a.x);
+}
+function translate(dx,dy){
+ const speed=210/Math.min(W,B);
+ moveEye(-dy*speed,dx*speed);
+}
+function applyPair(){
+ pairPending=false;
+ const x=centerX,y=centerY,d=span,theta=angle;
+ beginPair();
+ if(inside()){
+   eye.fov=TMath(eye.fov*d/span,44,95);
+   translate(centerX-x,centerY-y);
+ }else{
+   pinFloor(x,y,rect);
+   scale=TMath(scale*span/d,.8,3.6);
+   const twist=angle-theta;
+   yaw+=Math.atan2(Math.sin(twist),Math.cos(twist));
+   placeFloor(centerX,centerY,rect);
  }
- drag=null
+}
+function clearTap(){
+ clearTimeout(tapTimer);tapTimer=0;
+}
+function cancelInput(){
+ clearTap();pairPending=tappable=false;
+ while(count){
+   const id=fingers[--count].id;
+   if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+ }
+}
+function selectAt(x,y,key){
+ if(inside()||kind==='flat')return;
+ if(key){pick(key);return}
+ const r=canvas.getBoundingClientRect();
+ ray.setFromCamera({x:(x-r.left)/r.width*2-1,y:1-(y-r.top)/r.height*2},cam);
+ const hit=ray.intersectObjects(floorMeshes,false)[0];
+ if(hit)for(const [key,mesh] of floors)if(mesh===hit.object){pick(key);break}
+}
+function singleTap(){
+ tapTimer=0;selectAt(tapX,tapY,tapKey);
+}
+function flushTap(){
+ if(tapTimer){clearTap();singleTap()}
+}
+function tap(e,f){
+ const x=e.clientX,y=e.clientY;
+ if(e.pointerType==='mouse'){
+   canvas.focus({preventScroll:true});mouseActive=true;
+   selectAt(x,y,f.key);return;
+ }
+ if(f.doubleTap){zoomAt(x,y,1.65);return}
+ tapX=x;tapY=y;tapKey=f.key;
+ tapTimer=setTimeout(singleTap,300);
+}
+function surface(e){return e.target===canvas||e.target.dataset.key!==undefined}
+stage.addEventListener('pointerdown',e=>{
+ if(!surface(e)&&!count){flushTap();return}
+ if(e.button!==0&&e.button!==2)return;
+ if(count===2)return;
+ const mouse=e.pointerType==='mouse';
+ useTouch(!mouse);
+ const f=fingers[count++];
+ f.id=e.pointerId;f.x=f.startX=e.clientX;f.y=f.startY=e.clientY;
+ f.start=e.timeStamp;f.key=e.target.dataset.key;
+ f.doubleTap=!mouse&&tapTimer!==0&&Math.hypot(tapX-f.x,tapY-f.y)<26;
+ if(f.doubleTap)clearTap();else flushTap();
+ canvas.setPointerCapture(f.id);
+ if(count===1){
+   rect=canvas.getBoundingClientRect();
+   pan=mouse&&(e.button===2||e.shiftKey);
+   tappable=!pan;
+ }else{
+   clearTap();tappable=false;pan=false;beginPair();
+ }
+});
+canvas.onpointermove=e=>{
+ if(!count)return;
+ const f=fingers[0].id===e.pointerId?fingers[0]:count===2&&fingers[1].id===e.pointerId?fingers[1]:null;
+ if(!f)return;
+ const x=e.clientX,y=e.clientY,dx=x-f.x,dy=y-f.y;
+ if(count===2){
+   f.x=x;f.y=y;pairPending=true;interactive();invalidate();return;
+ }
+ if(tappable){
+   if(Math.hypot(x-f.startX,y-f.startY)<5)return;
+   tappable=false;clearTap();
+ }
+ if(!pan)turn(dx,dy);
+ else if(inside())translate(dx,dy);
+ else{
+   pinFloor(f.x,f.y,rect);placeFloor(x,y,rect);interactive();invalidate();
+ }
+ f.x=x;f.y=y;
 };
+function endPointer(e){
+ const i=fingers[0].id===e.pointerId?0:1;
+ if(i>=count||fingers[i].id!==e.pointerId)return;
+ const f=fingers[i],up=e.type==='pointerup';
+ if(pairPending)applyPair();
+ if(i===0&&count===2){fingers[0]=fingers[1];fingers[1]=f}
+ count--;
+ if(!up)clearTap();
+ if(up&&tappable&&Math.hypot(e.clientX-f.startX,e.clientY-f.startY)<5){
+   if(e.pointerType==='mouse'||e.timeStamp-f.start<400)tap(e,f);
+ }
+ tappable=false;
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=endPointer;
+canvas.onblur=()=>{mouseActive=false};
+window.addEventListener('blur',()=>{mouseActive=false;cancelInput()});
+stage.oncontextmenu=e=>{if(surface(e))e.preventDefault()};
+stage.addEventListener('wheel',e=>{
+ if(!surface(e)||count||!(e.ctrlKey||e.metaKey||mouseActive))return;
+ e.preventDefault();useTouch(false);
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?B:1);
+ const rate=(e.ctrlKey||e.metaKey) ? .01 : .002;
+ zoomAt(e.clientX,e.clientY,Math.exp(TMath(-delta*rate,-.7,.7)));
+},{passive:false});
+// Safari посылает отдельные события жестов, в том числе с трекпада.
+let lastScale=1;
+canvas.addEventListener('gesturestart',e=>{e.preventDefault();lastScale=1},{passive:false});
+canvas.addEventListener('gesturechange',e=>{
+ e.preventDefault();
+ if(!count&&e.scale>0)zoomAt(e.clientX,e.clientY,e.scale/lastScale);
+ lastScale=e.scale||1;
+},{passive:false});
 canvas.addEventListener('webglcontextlost',()=>{mode('flat');statusLine.textContent='3D недоступно. Открыт план.'});
 new ResizeObserver(invalidate).observe(stage);
 window.office={hasView:key=>!!views[key],show:change,select:key=>change(kind,key)};
