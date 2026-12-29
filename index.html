@@ -704,15 +704,6 @@ const descriptions = {
   403:'Гардероб у входа в офис.',415:'Санузел рядом с лестницей.'
 };
 const furniture = new Set([209,211,212,214,215,216,217,218,219,220,24501,24513,24514,24515,24493,24495,24496,24525,24526,24528]);
-const retouched = new Set([206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,
-  24493,24495,24496,24501,24505,24515,24521,24523,24524,24526,24529,24530,24531,24532,24534]);
-function showNote(el,id) {
-  const notes = [];
-  if (retouched.has(id)) notes.push('Мебель и вещи убраны с фото при обработке.');
-  if (furniture.has(id)) notes.push('Мебель в продажу не входит.');
-  el.textContent = notes.join(' ');
-  el.hidden = !notes.length;
-}
 const pad = n => String(n).padStart(2,'0');
 const cover = get('#cover');
 const detail = get('#room-photo');
@@ -758,7 +749,7 @@ function render(view) {
   if (view===detail) {
     get('#photo-note').textContent=captions[id];
     view.classList.toggle('single', list.length===1);
-    showNote(get('#detail .disclaimer'),id);
+    get('#detail .disclaimer').hidden = !furniture.has(id);
   }
   if (opened===view) {
     const full = dialog.querySelector('img');
@@ -770,7 +761,7 @@ function render(view) {
     dialog.querySelector('.count').textContent = view.querySelector('.count').textContent;
     dialog.querySelector('.count').hidden = list.length===1;
     dialog.querySelector('.controls').hidden = list.length===1;
-    showNote(dialog.querySelector('.disclaimer'),id);
+    dialog.querySelector('.disclaimer').hidden = !furniture.has(id);
   }
 }
 function move(view,step) {
